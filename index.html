@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cow-Shot</title>
+<link rel="icon" href="kuh.png">
+<style>
+/*
+VOICE: originalgetreu – das Schulprojekt "Cow-Shot" von 2018, nichts modernisiert
+IDEA: das alte Swing-Fenster, jetzt im Browser
+PICTURE: die Original-Hintergründe, Kühe, Start-Button und Fadenkreuz
+COLOUR and TYPE: Original-Grafiken, weiße Tahoma 25 px für die Zähler
+LAYOUT: Spielfläche füllt das ganze Fenster, Zähler oben rechts, Start-Button mittig
+*/
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#fff}
+body{user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+#stage{position:fixed;inset:0;background:#fff url(hintergrundStart.png) 0 0/100% 100% no-repeat;overflow:hidden}
+#stage.kuh{background-image:url(hintergrundKuh.png)}
+#stage.zielen,#stage.zielen *{cursor:url(fadenkreuz32.png) 16 16,crosshair}
+img{-webkit-user-drag:none;user-drag:none;pointer-events:none;display:block}
+.target{position:absolute;width:200px;height:200px;display:grid;place-items:center}
+.target .dead,.target.knocked .alive{display:none}
+.target.knocked .dead{display:block}
+.lbl{position:absolute;height:30px;line-height:30px;color:#fff;font:25px Tahoma,Verdana,Geneva,sans-serif;pointer-events:none;white-space:nowrap}
+.val{text-align:center}
+#hit{top:30px;right:50px;width:50px}#hitLabel{top:30px;right:100px;width:80px}
+#blank{top:70px;right:50px;width:50px}#blankLabel{top:70px;right:100px;width:80px}
+#rate{top:110px;right:30px;width:90px}#rateLabel{top:110px;right:100px;width:80px}
+#btnStart{position:absolute;left:50%;top:50%;width:500px;height:530px;transform:translate(-50%,-50%) scale(var(--s,1))}
+#vollbild{position:fixed;left:12px;bottom:12px;font:13px Tahoma,Verdana,sans-serif;color:#fff;background:rgba(0,0,0,.35);border:0;border-radius:6px;padding:8px 12px;cursor:pointer;opacity:.6}
+#vollbild:hover,#vollbild:focus-visible{opacity:1;outline:2px solid #fff}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="btnStart" role="button" aria-label="Start"><img src="btnStart.png" alt="Cow-Shot – Click to Play" width="500" height="530"></div>
+  <div class="lbl val" id="hit" hidden>0</div><div class="lbl" id="hitLabel" hidden>Hits</div>
+  <div class="lbl val" id="blank" hidden>0</div><div class="lbl" id="blankLabel" hidden>Blanks</div>
+  <div class="lbl val" id="rate" hidden>0</div><div class="lbl" id="rateLabel" hidden>Rate</div>
+</div>
+<button id="vollbild" type="button">Vollbild (F)</button>
+<script>
+{
+  const N = 3;
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), btnStart = $('btnStart');
+  const hit = $('hit'), blank = $('blank'), rate = $('rate');
+  const labels = ['hit','hitLabel','blank','blankLabel','rate','rateLabel'].map($);
+  let btTarget = null, gameOver = 0, hits = 0, blanks = 0;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // AudioPlayer.java: jeder Aufruf spielt die Datei parallel ab
+  const sounds = {};
+  ['rifle_fire.wav', 'gunshot_2.wav', 'background_60_sec.mp3'].forEach(f => {
+    const a = new Audio(f); a.preload = 'auto'; sounds[f] = a;
+  });
+  function play(f) {
+    try { const a = sounds[f].cloneNode(); a.play().catch(() => {}); }
+    catch (e) { console.log('Error playing the audio file.', f); }
+  }
+
+  // Start-Button auf kleinen Fenstern verkleinern, damit er ganz sichtbar bleibt
+  function fit() {
+    const s = Math.min(1, (innerWidth - 20) / 500, (innerHeight - 20) / 530);
+    btnStart.style.setProperty('--s', Math.max(s, 0.3));
+  }
+  addEventListener('resize', fit); fit();
+
+  function updateRate() {
+    rate.textContent = Math.floor(hits / (hits + blanks) * 100) + ' %';
+  }
+
+  // Target.java
+  function makeTarget() {
+    const el = document.createElement('div');
+    el.className = 'target'; el.hidden = true;
+    el.innerHTML = '<img class="alive" src="kuh.png" alt="" width="200" height="200"><img class="dead" src="toteKuh.png" alt="" width="200" height="200">';
+    const t = { el, knocked: false };
+    el.addEventListener('mousedown', e => {
+      e.stopPropagation();
+      if (t.knocked === false) {
+        t.knocked = true;
+        hits++; hit.textContent = hits; updateRate();
+      }
+      play('rifle_fire.wav');
+    });
+    stage.appendChild(el);
+    return t;
+  }
+
+  async function runTarget(t) {
+    // appear(): zufällige Wartezeit, dann zufälliger Ort
+    await sleep(Math.floor(Math.random() * 500) + 100);
+    t.knocked = false;
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const x = Math.floor(Math.random() * (W - 250));
+    const y = Math.floor(Math.random() * (H - 350));
+    t.el.style.left = (x + 50) + 'px';
+    t.el.style.top = (y + 50) + 'px';
+    t.el.classList.remove('knocked');
+    t.el.hidden = false;
+    // waitForClick(): 0,7 s Zeit zum Treffen
+    const time = Date.now();
+    while (Date.now() <= time + 700 && !t.knocked) await sleep(10);
+    if (t.knocked) { t.el.classList.add('knocked'); await sleep(500); }
+    t.el.hidden = true;
+  }
+
+  // Klick auf den Hintergrund = Fehlschuss
+  stage.addEventListener('mousedown', () => {
+    play('rifle_fire.wav');
+    blanks++; blank.textContent = blanks; updateRate();
+  });
+  stage.addEventListener('contextmenu', e => e.preventDefault());
+
+  btnStart.addEventListener('mousedown', e => {
+    e.stopPropagation();
+    if (gameOver === 0) {
+      play('rifle_fire.wav');
+      btnStart.hidden = true;
+      labels.forEach(l => l.hidden = false);
+      stage.classList.add('kuh');
+      startGame();
+    } else {
+      play('gunshot_2.wav');
+    }
+  });
+
+  function startGame() {
+    stage.classList.add('zielen');
+    if (!btTarget) btTarget = Array.from({ length: N }, makeTarget);
+    blanks = 0; hits = 0;
+    blank.textContent = '0'; hit.textContent = '0'; rate.textContent = '';
+    play('background_60_sec.mp3');
+    btTarget.forEach(async t => {
+      const time = Date.now();
+      while (Date.now() <= time + 59000) await runTarget(t);
+      gameOver++;
+    });
+    // gameOverThread
+    (async () => {
+      while (gameOver < N) await sleep(1000);
+      btnStart.hidden = false;
+      await sleep(1000);
+      gameOver = 0;
+    })();
+  }
+
+  // Vollbild – im Browser statt "Fenster in Bildschirmgröße"
+  function toggleFull() {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(() => {});
+    } catch (e) {}
+  }
+  $('vollbild').addEventListener('click', toggleFull);
+  addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') toggleFull(); });
+  document.addEventListener('fullscreenchange', () => { $('vollbild').hidden = !!document.fullscreenElement; });
+}
+</script>
+</body>
+</html>
