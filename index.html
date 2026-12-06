@@ -36,6 +36,24 @@ img{-webkit-user-drag:none;user-drag:none;pointer-events:none;display:block}
 #btnStart{position:absolute;left:50%;top:50%;width:500px;height:530px;transform:translate(-50%,-50%) scale(var(--b,1))}
 #vollbild{position:fixed;left:12px;bottom:12px;font:13px Tahoma,Verdana,sans-serif;color:#fff;background:rgba(0,0,0,.35);border:0;border-radius:6px;padding:8px 12px;cursor:pointer;opacity:.6}
 #vollbild:hover,#vollbild:focus-visible{opacity:1;outline:2px solid #fff}
+/* PIN-Sperre */
+#pin{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(20,12,6,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:manipulation}
+#pin .box{background:rgba(255,255,255,.94);border-radius:18px;padding:24px 22px 20px;width:min(320px,90vw);text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.4);font:16px Tahoma,Verdana,sans-serif;color:#3a2412}
+#pin h1{margin:0 0 6px;font-size:22px}
+#pin p{margin:0 0 14px;font-size:14px;min-height:18px}
+#pin p.err{color:#b3261e;font-weight:bold}
+#pin .dots{display:flex;justify-content:center;gap:14px;margin-bottom:18px}
+#pin .dots i{width:16px;height:16px;border-radius:50%;border:2px solid #6b4423}
+#pin .dots i.on{background:#6b4423}
+#pin .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#pin button{height:56px;border:0;border-radius:12px;background:#6b4423;color:#fff;font:22px Tahoma,Verdana,sans-serif;cursor:pointer}
+#pin button:active{transform:scale(.96)}
+#pin button:focus-visible{outline:3px solid #e0a040;outline-offset:2px}
+#pin button.leer{visibility:hidden}
+#pin .box.wackeln{animation:wackeln .35s}
+@keyframes wackeln{25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
+@media (prefers-reduced-motion:reduce){#pin .box.wackeln{animation:none}}
+
 </style>
 </head>
 <body>
@@ -46,6 +64,20 @@ img{-webkit-user-drag:none;user-drag:none;pointer-events:none;display:block}
   <div class="lbl val" id="rate" hidden>0</div><div class="lbl" id="rateLabel" hidden>Rate</div>
 </div>
 <button id="vollbild" type="button">Vollbild (F)</button>
+<div id="pin" role="dialog" aria-modal="true" aria-labelledby="pinTitel">
+  <div class="box">
+    <h1 id="pinTitel">PIN eingeben</h1>
+    <p id="pinMsg">Erst mit PIN geht's zum Spiel.</p>
+    <div class="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="pad">
+      <button type="button">1</button><button type="button">2</button><button type="button">3</button>
+      <button type="button">4</button><button type="button">5</button><button type="button">6</button>
+      <button type="button">7</button><button type="button">8</button><button type="button">9</button>
+      <button type="button" class="leer" tabindex="-1" aria-hidden="true"></button><button type="button">0</button><button type="button" aria-label="Löschen">⌫</button>
+    </div>
+  </div>
+</div>
+
 <script>
 {
   const N = 3;
@@ -157,6 +189,40 @@ img{-webkit-user-drag:none;user-drag:none;pointer-events:none;display:block}
     })();
   }
 
+
+  // PIN-Sperre: das Spiel ist erst nach richtiger PIN bedienbar
+  const PIN_HASH = '2a3d4a80aa7481df2d65446bdc5b55a5eec9d940aa44b326882fceac780b24d0';
+  const pinEl = $('pin'), pinBox = pinEl.querySelector('.box'), pinMsg = $('pinMsg');
+  const dots = [...pinEl.querySelectorAll('.dots i')];
+  let eingabe = '';
+  async function sha256(t) {
+    const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+    return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+  }
+  function zeigen() { dots.forEach((d, i) => d.classList.toggle('on', i < eingabe.length)); }
+  async function pruefen() {
+    let ok = false;
+    try { ok = (await sha256(eingabe)) === PIN_HASH; } catch (e) { ok = false; }
+    if (ok) { pinEl.remove(); return; }
+    pinMsg.textContent = 'Falscher PIN – nochmal.'; pinMsg.className = 'err';
+    pinBox.classList.remove('wackeln'); void pinBox.offsetWidth; pinBox.classList.add('wackeln');
+    eingabe = ''; zeigen();
+  }
+  function taste(k) {
+    if (!document.getElementById('pin')) return;
+    if (k === '⌫') eingabe = eingabe.slice(0, -1);
+    else if (/^[0-9]$/.test(k) && eingabe.length < 4) eingabe += k;
+    zeigen();
+    if (eingabe.length === 4) pruefen();
+  }
+  pinEl.addEventListener('pointerdown', e => e.stopPropagation());
+  pinEl.querySelectorAll('.pad button').forEach(b => b.addEventListener('click', () => taste(b.textContent)));
+  addEventListener('keydown', e => {
+    if (!document.getElementById('pin')) return;
+    if (/^[0-9]$/.test(e.key)) { taste(e.key); e.preventDefault(); }
+    else if (e.key === 'Backspace') { taste('⌫'); e.preventDefault(); }
+  }, true);
+
   // Vollbild – im Browser statt "Fenster in Bildschirmgröße"
   function toggleFull() {
     try {
@@ -167,7 +233,7 @@ img{-webkit-user-drag:none;user-drag:none;pointer-events:none;display:block}
   // iPhone-Safari kann kein Vollbild für Webseiten -> Knopf dort ausblenden
   if (!document.fullscreenEnabled) $('vollbild').hidden = true;
   $('vollbild').addEventListener('click', toggleFull);
-  addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') toggleFull(); });
+  addEventListener('keydown', e => { if (document.getElementById('pin')) return; if (e.key === 'f' || e.key === 'F') toggleFull(); });
   document.addEventListener('fullscreenchange', () => { $('vollbild').hidden = !!document.fullscreenElement || !document.fullscreenEnabled; });
 }
 </script>
